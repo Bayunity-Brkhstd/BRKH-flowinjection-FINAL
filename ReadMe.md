@@ -27,3 +27,4 @@ teknologi Google Labs Flow.
 ## KONTAK DEVELOPER
 Jika ditemukan bug atau butuh update fitur, hubungi:
 WhatsApp: +62 838 6230 0495 (BAYUNITY)
+eadja
