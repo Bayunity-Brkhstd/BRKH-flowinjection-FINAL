@@ -1,76 +1,100 @@
+// panel.js - THE MODERN API CONTROLLER
 document.addEventListener('DOMContentLoaded', () => {
-    // --- UI ELEMENTS ---
-    const modal = document.getElementById('welcome-modal');
-    const closeBtn = document.getElementById('close-modal-btn');
-    if (modal) modal.style.display = 'flex';
-    if (closeBtn) closeBtn.addEventListener('click', () => { modal.style.display = 'none'; });
+    // --- TABS LOGIC ---
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabContents = document.querySelectorAll('.tab-content');
+    tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            tabBtns.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const targetId = btn.getAttribute('data-tab');
+            tabContents.forEach(content => {
+                content.style.display = content.id === targetId ? 'block' : 'none';
+            });
+        });
+    });
 
-    const btnOpenFlow = document.getElementById('btn-open-flow');
-    const dropZone = document.getElementById('drop-zone');
-    const dropText = document.getElementById('drop-text');
-    const fileInput = document.getElementById('file-input');
+    // --- UI ELEMENTS ---
     const textInput = document.getElementById('text-input');
     const startBtn = document.getElementById('start-btn');
     const stopBtn = document.getElementById('stop-btn');
     const queueList = document.getElementById('queue-list');
     const qCount = document.getElementById('q-count');
     const btnClear = document.getElementById('btn-clear-queue');
-
-    const stylePills = document.querySelectorAll('.style-pill');
-    stylePills.forEach(p => p.addEventListener('click', () => p.classList.toggle('active')));
+    const mainProgress = document.getElementById('main-progress');
+    const connBtn = document.getElementById('conn-status');
+    const statusText = document.getElementById('status-text');
+    const statusDot = document.getElementById('status-dot');
+    const wfStatus = document.getElementById('wf-status');
 
     let queue = [];
-    let isRunning = false;
-    let filePrompts = [];
 
-    if (btnOpenFlow) btnOpenFlow.addEventListener('click', () => chrome.tabs.create({ url: "https://labs.google/fx/id/tools/flow/" }));
+    // --- SENSOR CHECKLIST ---
+    function updateChecklist(data) {
+        const cHeaders = document.getElementById('check-headers');
+        const cWorkflow = document.getElementById('check-workflow');
+        const cProject = document.getElementById('check-project');
+        const cPayload = document.getElementById('check-payload');
 
-    if (dropZone && fileInput) {
-        dropZone.addEventListener('click', () => fileInput.click());
-        fileInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                filePrompts = ev.target.result.split('\n').filter(l => l.trim() !== "");
-                dropText.innerText = `${filePrompts.length} Prompts Loaded`;
-            };
-            reader.readAsText(file);
+        if (data.apiHeaders) cHeaders.classList.add('active'); else cHeaders.classList.remove('active');
+        if (data.workflowId) cWorkflow.classList.add('active'); else cWorkflow.classList.remove('active');
+        if (data.workspaceId) cProject.classList.add('active'); else cProject.classList.remove('active');
+        if (data.apiPayloadRaw) cPayload.classList.add('active'); else cPayload.classList.remove('active');
+    }
+
+    // --- SYNC STATUS ---
+    function updateIdentityUI(data) {
+        updateChecklist(data);
+        const isConnected = data.apiHeaders && data.workflowId && data.workspaceId && data.apiPayloadRaw;
+        
+        if (isConnected) {
+            if (statusText) { statusText.innerText = "Connected"; statusText.style.color = "#4ade80"; }
+            if (statusDot) { statusDot.style.background = "#4ade80"; statusDot.style.boxShadow = "0 0 8px #4ade80"; }
+            if (wfStatus) { wfStatus.innerText = "READY TO INJECT"; wfStatus.style.color = "#4ade80"; }
+        } else {
+            if (statusText) { statusText.innerText = "Incomplete"; statusText.style.color = "#f59e0b"; }
+            if (statusDot) { statusDot.style.background = "#f59e0b"; statusDot.style.boxShadow = "0 0 8px #f59e0b"; }
+            if (wfStatus) { wfStatus.innerText = "Waiting for Identity..."; wfStatus.style.color = "#f59e0b"; }
+        }
+    }
+
+    if (connBtn) {
+        connBtn.addEventListener('click', () => {
+            chrome.tabs.create({ url: 'https://labs.google/fx/tools/flow' });
         });
     }
 
-    if (btnClear) {
-        btnClear.addEventListener('click', () => {
-            if (!isRunning) { queue = []; renderQueue(); }
-            else alert("Robot lagi jalan bos!");
-        });
-    }
+    // Load initial data
+    chrome.storage.local.get(['brkhQueue', 'apiHeaders', 'workflowId', 'workspaceId', 'apiPayloadRaw'], (data) => {
+        if (data.brkhQueue) {
+            queue = data.brkhQueue;
+            renderQueue();
+        }
+        updateIdentityUI(data);
+    });
+
+    // Listen for changes
+    chrome.storage.onChanged.addListener((changes) => {
+        if (changes.brkhQueue) {
+            queue = changes.brkhQueue.newValue;
+            renderQueue();
+        }
+        chrome.storage.local.get(['apiHeaders', 'workflowId', 'workspaceId', 'apiPayloadRaw'], (data) => updateIdentityUI(data));
+    });
 
     function renderQueue() {
         if (!queueList) return;
         let completed = queue.filter(t => t.status === 'DONE').length;
         if (qCount) qCount.innerText = `${completed}/${queue.length} completed`;
-        const progressFill = document.getElementById('main-progress');
-        if (progressFill) progressFill.style.width = queue.length === 0 ? '0%' : `${(completed / queue.length) * 100}%`;
+        if (mainProgress) mainProgress.style.width = queue.length === 0 ? '0%' : `${(completed / queue.length) * 100}%`;
 
         queueList.innerHTML = queue.map((t, idx) => {
-            let iconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">';
-            if (t.status === 'RUN') iconSvg += '<path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"></path>';
-            else if (t.status === 'DONE') iconSvg += '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>';
-            else if (t.status === 'FAIL') iconSvg += '<circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line>';
-            else iconSvg += '<circle cx="12" cy="12" r="10"></circle>';
-            iconSvg += '</svg>';
-
             const statusClass = t.status === 'RUN' ? 'running' : t.status === 'DONE' ? 'done' : t.status === 'FAIL' ? 'fail' : '';
-            const statusText = t.status === 'RUN' ? 'Sedang Diproses' : t.status === 'DONE' ? 'Selesai' : t.status === 'FAIL' ? `Gagal: ${t.errorMsg || 'Error'}` : 'Dalam Antrean';
-
+            const statusMsg = t.errorMsg || (t.status === 'WAIT' ? 'Antrean' : t.status);
             return `
-            <div class="task-item ${statusClass}" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px;">
-                <div class="${statusClass === 'running' ? 'text-blue-400' : statusClass === 'done' ? 'text-green-400' : 'text-gray-400'}">${iconSvg}</div>
-                <div style="flex-grow: 1; overflow: hidden;">
-                    <div style="font-size: 11px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: white;">${t.text}</div>
-                    <div style="font-size: 9px; color: ${t.status === 'FAIL' ? '#fca5a5' : '#94a3b8'}; margin-top: 4px;">Task #${idx + 1} • ${statusText}</div>
-                </div>
+            <div class="task-item ${statusClass}" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px; margin-bottom: 8px;">
+                <div style="font-size: 11px; font-weight: bold; color: white; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${t.text}</div>
+                <div style="font-size: 9px; color: ${t.status === 'FAIL' ? '#fca5a5' : '#94a3b8'}; margin-top: 4px;">Task #${idx + 1} • ${statusMsg}</div>
             </div>`;
         }).join('');
     }
@@ -335,14 +359,17 @@ async function injectAutomationTurbo(s) {
             }
         }
 
-        // =====================================================================
-        // 4. JEDA AMAN
-        // =====================================================================
-        if (!s.isLast) { showOverlay("⏳ Cooling-down 15 detik (Anti-Ban)..."); await sleep(15000); }
-        document.getElementById('brkh-overlay')?.remove();
-        return { success: true };
-    } catch (e) { 
-        document.getElementById('brkh-overlay')?.remove(); 
-        return { success: false, error: e.message }; 
+    const resetBtn = document.getElementById('btn-reset-project');
+    if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+            resetBtn.innerText = "RESETTING...";
+            resetBtn.disabled = true;
+            chrome.runtime.sendMessage({ action: "FORCE_RESET" }, (res) => {
+                setTimeout(() => {
+                    resetBtn.innerText = "🔄 FORCE PROJECT RESET (DE)";
+                    resetBtn.disabled = false;
+                }, 3000);
+            });
+        });
     }
-}
+});
